@@ -36,7 +36,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         if (res.ok) {
           const data = await res.json();
-          setUser(data.user);
+          setUser(data);
         }
       } catch {
         // Not logged in
@@ -57,7 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     await throwIfResNotOk(res);
     const data = await res.json();
-    setUser(data.user);
+    setUser(data);
   };
 
   const register = async (username: string, password: string) => {
@@ -69,7 +69,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     await throwIfResNotOk(res);
     const data = await res.json();
-    setUser(data.user);
+    setUser(data);
   };
 
   const logout = async () => {

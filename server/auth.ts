@@ -1,21 +1,27 @@
 import passport from 'passport';
+import './authSession';
 import { Strategy as LocalStrategy } from 'passport-local';
 import { Strategy as GoogleStrategy } from 'passport-google-oauth20';
 import bcrypt from 'bcryptjs';
 import type { User } from '../db/schema';
-import { storage } from '../server/storage';
+import { storage } from './storage';
+import { GoogleAccountConflict, resolveGoogleUser } from './googleAuth';
 import type { Request, Response, NextFunction } from 'express';
 
 // Load env vars
 const GOOGLE_CLIENT_ID = process.env.GOOGLE_CLIENT_ID || '';
 const GOOGLE_CLIENT_SECRET = process.env.GOOGLE_CLIENT_SECRET || '';
-const GOOGLE_CALLBACK_URL = process.env.GOOGLE_CALLBACK_URL || 'http://localhost:5000/api/auth/google/callback';
+const GOOGLE_CALLBACK_URL = process.env.GOOGLE_CALLBACK_URL || `http://localhost:${parseInt(process.env.PORT || '5000', 10)}/api/auth/google/callback`;
 
-// Extend Express Request to include user
+// Extend Express User to include our User fields
 declare global {
   namespace Express {
-    interface Request {
-      user?: User;
+    interface User {
+      id: number;
+      username: string;
+      password: string | null;
+      googleId: string | null;
+      createdAt: Date;
     }
   }
 }
@@ -50,6 +56,9 @@ passport.use(
         }
         
         // Use bcrypt to compare passwords
+        if (!user.password) {
+          return done(null, false, { message: 'Please sign in with Google' });
+        }
         const isValid = await bcrypt.compare(password, user.password);
         if (!isValid) {
           return done(null, false, { message: 'Invalid username or password' });
@@ -71,34 +80,23 @@ if (GOOGLE_CLIENT_ID && GOOGLE_CLIENT_SECRET) {
         clientID: GOOGLE_CLIENT_ID,
         clientSecret: GOOGLE_CLIENT_SECRET,
         callbackURL: GOOGLE_CALLBACK_URL,
+        passReqToCallback: true,
+        state: true,
       },
-      async (accessToken, refreshToken, profile, done) => {
+      async (req, accessToken, refreshToken, profile, done) => {
         try {
-          // Check if user already exists with this Google ID
-          let user = await storage.getUserByGoogleId(profile.id);
-          
-          if (user) {
-            // User exists, return them
-            return done(null, user);
+          const linkUserId = req.session.pendingGoogleLinkUserId;
+          delete req.session.pendingGoogleLinkUserId;
+          if (linkUserId !== undefined && req.user?.id !== linkUserId) {
+            throw new GoogleAccountConflict('Sign in again before linking Google');
           }
-          
-          // Check if user exists by email (from Google profile)
-          const email = profile.emails?.[0]?.value;
-          if (email) {
-            const existingUserByEmail = await storage.getUserByUsername(email);
-            if (existingUserByEmail) {
-              // Link Google ID to existing user
-              user = await storage.createUserWithGoogle(profile.id, existingUserByEmail.username, email);
-              return done(null, user);
-            }
-          }
-          
-          // Create new user with Google
-          const username = profile.displayName || profile.emails?.[0]?.value || `user_${profile.id}`;
-          user = await storage.createUserWithGoogle(profile.id, username, email || username);
-          
+          const user = await resolveGoogleUser(storage, profile, linkUserId);
           return done(null, user);
         } catch (err) {
+          if (err instanceof GoogleAccountConflict) {
+            req.session.googleAuthError = err.message;
+            return done(null, false, { message: err.message });
+          }
           return done(err);
         }
       }

@@ -12,7 +12,10 @@ export default function Login() {
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [error, setError] = useState("");
+  const [error, setError] = useState(() => {
+    const message = new URLSearchParams(window.location.search).get("error");
+    return message === "google_auth_failed" ? "Google sign-in failed. Please try again." : message || "";
+  });
   const [isLoading, setIsLoading] = useState(false);
 
   const { login, register } = useAuth();
@@ -87,7 +90,7 @@ export default function Login() {
             >
               <a href="/api/auth/google" className="flex items-center justify-center gap-2">
                 <Chrome className="h-5 w-5" />
-                Sign in with Google
+                {isRegister ? "Sign up with Google" : "Sign in with Google"}
               </a>
             </Button>
             <div className="relative">

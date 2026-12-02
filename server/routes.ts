@@ -1,6 +1,6 @@
 import type { Express } from "express";
 import { createServer, type Server } from "http";
-import { storage } from "../server/storage";
+import { storage } from "./storage";
 import { isAuthenticated } from "./auth";
 import type { User } from "../db/schema";
 import "./auth"; // Load global type augmentations

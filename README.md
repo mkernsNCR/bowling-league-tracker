@@ -65,6 +65,9 @@ A comprehensive bowling league management system with handicap support, AI-power
 
 3. **Set up environment variables**
 
+   Use Node.js 22.9 or newer. The development command loads `.env` when present;
+   variables supplied by your shell also work without that file.
+
    Create a `.env` file in the root directory:
 
    ```env
@@ -78,6 +81,15 @@ A comprehensive bowling league management system with handicap support, AI-power
    PORT=5000
    NODE_ENV=development
    ```
+
+   For Google sign-in, set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and
+   register `http://localhost:5000/api/auth/google/callback` with Google (adjust
+   the port to match `PORT`). Set `GOOGLE_CALLBACK_URL` for a public deployment.
+   OAuth returns to this app by default; `FRONTEND_URL` can override that origin.
+   To link Google to an existing account, sign in with your password first, then
+   open `/api/auth/google` in the same browser and confirm your current password.
+   Linking preserves your password
+   and leagues. Matching email addresses alone never merge accounts.
 
 4. **Set up the database**
 

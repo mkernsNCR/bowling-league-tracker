@@ -25,7 +25,9 @@ export const leagueSchema = z.object({
   userId: z.number().nullable(),
 });
 
-export const insertLeagueSchema = leagueSchema.omit({ id: true, status: true });
+export const insertLeagueSchema = leagueSchema.omit({ id: true, status: true }).extend({
+  userId: z.number().nullable().optional(),
+});
 export const updateLeagueSchema = insertLeagueSchema.partial();
 export type InsertLeague = z.infer<typeof insertLeagueSchema>;
 export type UpdateLeague = z.infer<typeof updateLeagueSchema>;

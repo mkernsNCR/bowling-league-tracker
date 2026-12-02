@@ -137,15 +137,15 @@ export function PageHeader({
   action 
 }: { 
   title: string; 
-  description?: string;
+  description?: React.ReactNode;
   action?: React.ReactNode;
 }) {
   return (
     <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-6 md:mb-8">
       <div>
         <h1 className="text-3xl md:text-4xl font-bold tracking-tight">{title}</h1>
-        {description && (
-          <p className="text-muted-foreground mt-1">{description}</p>
+        {description != null && description !== false && description !== "" && (
+          <div className="text-muted-foreground mt-1">{description}</div>
         )}
       </div>
       {action}

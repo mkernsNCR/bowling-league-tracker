@@ -65,6 +65,8 @@ export interface IStorage {
   getTeamsWithStatsForLeague(leagueId: string): Promise<TeamWithStats[]>;
 }
 
+export class GoogleAccountConflict extends Error {}
+
 export class MemStorage implements IStorage {
   private leagues: Map<string, League> = new Map();
   private teams: Map<string, Team> = new Map();
@@ -82,10 +84,14 @@ export class MemStorage implements IStorage {
 
   async createUser(username: string, password: string): Promise<User> {
     const hashedPassword = await bcrypt.hash(password, 10);
+    if (this.userByUsername.has(username)) {
+      throw new Error("Username already taken");
+    }
     const user: User = {
       id: this.nextUserId++,
       username,
       password: hashedPassword,
+      googleId: null,
       createdAt: new Date(),
     };
     this.users.set(user.id, user);
@@ -95,6 +101,43 @@ export class MemStorage implements IStorage {
 
   async getUser(id: number): Promise<User | undefined> {
     return this.users.get(id);
+  }
+
+  async getUserByGoogleId(googleId: string): Promise<User | undefined> {
+    return Array.from(this.users.values()).find(u => u.googleId === googleId);
+  }
+
+  async linkGoogleAccount(userId: number, googleId: string): Promise<User> {
+    const user = this.users.get(userId);
+    if (!user) throw new GoogleAccountConflict("Sign in again before linking Google");
+    const owner = Array.from(this.users.values()).find(u => u.googleId === googleId);
+    if ((owner && owner.id !== userId) || (user.googleId && user.googleId !== googleId)) {
+      throw new GoogleAccountConflict("Google account is already linked");
+    }
+    const linked = { ...user, googleId };
+    this.users.set(userId, linked);
+    this.userByUsername.set(user.username, linked);
+    return linked;
+  }
+
+  async createUserWithGoogle(googleId: string, preferredUsername: string): Promise<User> {
+    const existing = Array.from(this.users.values()).find(u => u.googleId === googleId);
+    if (existing) return existing;
+    let username = preferredUsername;
+    let suffix = 2;
+    while (this.userByUsername.has(username)) {
+      username = `${preferredUsername}_${suffix++}`;
+    }
+    const user: User = {
+      id: this.nextUserId++,
+      username,
+      password: null,
+      googleId,
+      createdAt: new Date(),
+    };
+    this.users.set(user.id, user);
+    this.userByUsername.set(username, user);
+    return user;
   }
 
   // Leagues
@@ -112,7 +155,7 @@ export class MemStorage implements IStorage {
 
   async createLeague(league: InsertLeague): Promise<League> {
     const id = randomUUID();
-    const newLeague: League = { ...league, id, status: "active" };
+    const newLeague: League = { ...league, id, status: "active", userId: league.userId ?? null };
     this.leagues.set(id, newLeague);
     return newLeague;
   }

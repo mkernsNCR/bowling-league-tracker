@@ -1,7 +1,9 @@
 import type { Express } from 'express';
 import type { Server } from 'http';
 import passport from 'passport';
-import { storage } from '../server/storage';
+import bcrypt from 'bcryptjs';
+import { randomBytes } from 'node:crypto';
+import { storage } from './storage';
 import type { User } from '../db/schema';
 import './auth'; // Load global type augmentations
 
@@ -106,9 +108,43 @@ export async function registerAuthRoutes(
     if (!isGoogleConfigured()) {
       return res.status(501).json({ error: 'Google OAuth is not configured' });
     }
+    delete req.session.pendingGoogleLinkUserId;
+    if (req.isAuthenticated()) {
+      const token = randomBytes(32).toString('hex');
+      req.session.googleLinkToken = token;
+      return res.type('html').send(`<!doctype html><html lang="en"><meta charset="utf-8"><title>Link Google account</title><body>
+        <h1>Link Google to your current account</h1>
+        <p>Your Google account will gain access to your leagues. Confirm your current password to continue, or sign out to use a different account.</p>
+        <form method="post" action="/api/auth/google/link">
+          <input type="hidden" name="token" value="${token}">
+          <label>Current password <input type="password" name="password" autocomplete="current-password" required></label>
+          <button type="submit">Link Google account</button>
+        </form><a href="/">Cancel</a></body></html>`);
+    }
     passport.authenticate('google', {
       scope: ['profile', 'email'],
     })(req, res, next);
+  });
+
+  // Explicit linking requires a session token and the current local password.
+  router.post('/google/link', async (req, res, next) => {
+    if (!isGoogleConfigured()) return res.status(501).json({ error: 'Google OAuth is not configured' });
+    const token = req.session.googleLinkToken;
+    delete req.session.googleLinkToken;
+    if (!req.isAuthenticated() || !token || req.body.token !== token) {
+      return res.status(403).send('Open Google linking again to confirm your account.');
+    }
+    try {
+      const user = await storage.getUser(req.user!.id);
+      if (!user?.password || typeof req.body.password !== 'string' ||
+          !await bcrypt.compare(req.body.password, user.password)) {
+        return res.status(403).send('Your current password is required to link Google.');
+      }
+      req.session.pendingGoogleLinkUserId = user.id;
+      passport.authenticate('google', { scope: ['profile', 'email'] })(req, res, next);
+    } catch (error) {
+      next(error);
+    }
   });
 
   // GET /api/auth/google/callback - Handles OAuth callback
@@ -125,15 +161,19 @@ export async function registerAuthRoutes(
   // GET /api/auth/google/success - OAuth success page (for redirect)
   router.get('/google/success', (req, res) => {
     if (req.isAuthenticated()) {
-      res.redirect(process.env.FRONTEND_URL || 'http://localhost:5173');
+      res.redirect(`${(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '')}/`);
     } else {
-      res.redirect(process.env.FRONTEND_URL + '/login' || 'http://localhost:5173/login');
+      res.redirect(`${(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '')}/login`);
     }
   });
 
   // GET /api/auth/google/failure - OAuth failure page (for redirect)
   router.get('/google/failure', (req, res) => {
-    res.redirect(process.env.FRONTEND_URL + '/login?error=google_auth_failed' || 'http://localhost:5173/login?error=google_auth_failed');
+    delete req.session.pendingGoogleLinkUserId;
+    const message = req.session.googleAuthError;
+    delete req.session.googleAuthError;
+    const error = message ? encodeURIComponent(message) : 'google_auth_failed';
+    res.redirect(`${(process.env.FRONTEND_URL || '').trim().replace(/\/+$/, '')}/login?error=${error}`);
   });
 
   // Mount auth routes

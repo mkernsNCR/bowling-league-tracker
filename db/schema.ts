@@ -165,3 +165,6 @@ export type Game = typeof games.$inferSelect;
 export type NewGame = typeof games.$inferInsert;
 export type Score = typeof scores.$inferSelect;
 export type NewScore = typeof scores.$inferInsert;
+
+// Include chat tables in the database schema used by Drizzle and db:push.
+export { conversations, messages } from "../shared/models/chat";
